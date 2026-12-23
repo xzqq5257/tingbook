@@ -21,13 +21,26 @@
 //   wrangler.toml 里 [[kv_namespaces]] binding="TINGBOOK_KV" 已绑好，
 //   用于缓存 voice_id（避免每次注册）。
 //
-// 安全提示：本接口对全站访客开放（前端必须能调用）。API Key 只放在 Cloudflare 环境变量，
-// 绝不进前端代码、不进 git。
+// 安全提示：本接口会真实消耗百炼的合成额度，因此要求访客先通过 /api/gate 解锁，
+// 并做「按 IP 的分钟级限流 + 文本长度上限」，避免被人刷爆你的账单。
+import { requireUnlocked, overLimit, json } from "../_lib/auth.js";
+
+const MAX_TEXT = 800;      // 单次朗读上限（字）
+const MAX_CALLS = 20;      // 每 IP 每分钟最多合成次数
+
 export const onRequestPost = async ({ request, env }) => {
   const apiKey = (env.ALIYUN_BAILIAN_API_KEY || "").trim();
   const wsId = (env.ALIYUN_WORKSPACE_ID || "").trim();
   if (!apiKey) return json({ ok: false, error: "未配置 ALIYUN_BAILIAN_API_KEY 环境变量（请在 Cloudflare Pages 后台添加百炼 API Key）" }, 500);
   if (!wsId) return json({ ok: false, error: "未配置 ALIYUN_WORKSPACE_ID 环境变量（请在 Cloudflare Pages 后台添加百炼业务空间 ID）" }, 500);
+
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
+
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  if (await overLimit(env, "tts", ip, MAX_CALLS, 60)) {
+    return json({ ok: false, error: "朗读请求过于频繁，请一分钟后再试" }, 429);
+  }
 
   let body;
   try { body = await request.json(); } catch (e) {
@@ -35,6 +48,9 @@ export const onRequestPost = async ({ request, env }) => {
   }
   const text = (body.text || "").trim();
   if (!text) return json({ ok: false, error: "缺少 text 字段" }, 400);
+  if (text.length > MAX_TEXT) {
+    return json({ ok: false, error: `单次朗读最多 ${MAX_TEXT} 字，请分段` }, 413);
+  }
 
   // 1) 拿 voice_id（优先从 KV 读，没有就注册一次）
   let voiceId = null;
@@ -221,9 +237,4 @@ export const onRequest = (ctx) => {
   return json({ ok: false, error: "method not allowed，请使用 POST" }, 405);
 };
 
-function json(obj, status) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
-}
+// json() 由 _lib/auth.js 统一提供

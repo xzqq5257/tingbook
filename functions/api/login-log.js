@@ -1,20 +1,14 @@
-// Cloudflare Pages Function: 登录记录（密码门解锁日志）。
-// POST /api/login-log { k: <密码门密码> }  -> 记录一次解锁（时间/IP/归属地/设备）
-// GET  /api/login-log?k=<密码门密码>       -> 返回最近 200 条记录（倒序）
+// Cloudflare Pages Function: 登录记录（口令解锁日志）。
+// POST /api/login-log   -> 记录一次解锁（时间/IP/归属地/设备）
+// GET  /api/login-log   -> 返回最近 200 条记录（倒序）
 //
+// 鉴权：改用 /api/gate 下发的签名 Cookie（_lib/auth.js），口令不再硬编码在代码里。
 // 存储：TINGBOOK_KV，key = loginlog:<16位补零毫秒时间戳>:<随机后缀>，TTL 90 天。
-// 说明：k 参数与前端密码门一致，仅防随手扫接口，不是强安全边界。
 
-const PASSWORD = "1396788686";
+import { json, requireUnlocked } from "../_lib/auth.js";
+
 const TTL_SECONDS = 90 * 24 * 60 * 60; // 90 天
 const PREFIX = "loginlog:";
-
-function json(obj, status = 200) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-}
 
 function pad(n) {
   let s = String(n);
@@ -51,12 +45,8 @@ function deviceOf(ua) {
 export async function onRequestPost({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未绑定 TINGBOOK_KV" }, 500);
-
-  let body = {};
-  try { body = await request.json(); } catch {}
-  if ((body.k || "") !== PASSWORD) {
-    return json({ ok: false, error: "无权限" }, 403);
-  }
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   const h = request.headers;
   const cf = request.cf || {};
@@ -78,11 +68,8 @@ export async function onRequestPost({ request, env }) {
 export async function onRequestGet({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未绑定 TINGBOOK_KV" }, 500);
-
-  const url = new URL(request.url);
-  if ((url.searchParams.get("k") || "") !== PASSWORD) {
-    return json({ ok: false, error: "无权限" }, 403);
-  }
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   // KV key 按字典序 = 时间序，取最新的若干条
   const keys = [];

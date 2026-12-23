@@ -6,9 +6,14 @@
 //   GH_TOKEN      fine-grained PAT（仅授权 xzqq5257/tingbook 的 Contents 读写）
 //   REPO_OWNER    xzqq5257
 //   REPO_NAME     tingbook
-//   ADMIN_KEY     与前端一致的暗号（默认 ltyv-del-2026）
+//   SITE_PASSWORD + SESSION_SECRET  访问口令与 Cookie 签名密钥（鉴权见 _lib/auth.js）
 //   F5_TTS_URL    可选：HF Space 的 F5 克隆音服务地址。配置后，上传参考音成功会自动
 //                 调用该服务的 /refresh-ref，让「一键换声」一次到位（无需手动重启服务）。
+//
+// 鉴权说明：旧版用前端硬编码的 x-admin-key（ltyv-del-2026），暗号公开在 JS 里等于没有门禁；
+// 现在改为校验 /api/gate 下发的 HttpOnly 签名 Cookie。
+
+import { requireUnlocked, json } from "../_lib/auth.js";
 
 const API = "https://api.github.com";
 
@@ -46,13 +51,6 @@ async function tokenWorks(token, owner, repo) {
   }
 }
 
-function json(obj, status) {
-  return new Response(JSON.stringify(obj), {
-    status: status || 200,
-    headers: { "content-type": "application/json" },
-  });
-}
-
 // 解析 WAV 头获取时长（秒）；非 WAV 返回 null
 function wavDuration(buf) {
   try {
@@ -81,15 +79,14 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   const owner = (env.REPO_OWNER && env.REPO_OWNER.trim()) || "xzqq5257";
   const repo = (env.REPO_NAME && env.REPO_NAME.trim()) || "tingbook";
-  const adminKey = (env.ADMIN_KEY && env.ADMIN_KEY.trim()) || "ltyv-del-2026";
   const token = (env.GH_TOKEN && env.GH_TOKEN.trim()) || "";
 
   if (!token) return json({ status: "error", error: "missing env: 请在 Cloudflare 环境变量配置 GH_TOKEN" }, 500);
   if (!(await tokenWorks(token, owner, repo)))
     return json({ status: "error", error: "GH_TOKEN 无效或无 xzqq5257/tingbook 仓库权限" }, 500);
 
-  const provided = request.headers.get("x-admin-key") || "";
-  if (provided !== adminKey) return json({ status: "error", error: "unauthorized" }, 401);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   let form;
   try {

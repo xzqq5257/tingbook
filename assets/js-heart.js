@@ -9,7 +9,7 @@
    全部 ES5，IIFE，不依赖任何库。改后升 index.html ?v= 令牌。 */
 (function(){
   "use strict";
-  var SITE_K = "1396788686";          // 与 js-gate.js 一致
+  // 口令不进前端：鉴权改为 /api/gate 下发的 HttpOnly Cookie（同源 fetch 自动携带）
   // 昵称不再硬编码：全文昵称改为动态引用「音色仓库默认语音的文件名」。
   // window.tbNickname() 由 js-carousel.js 提供；默认音变更时它调用下面的 window.tbApplyNickname() 重渲染。
   window.tbApplyNickname = function(){
@@ -80,7 +80,7 @@
     }).join("");
   }
   function cloudGet(){
-    fetch("/api/notes?k=" + encodeURIComponent(SITE_K))
+    fetch("/api/notes", { credentials: "same-origin" })
       .then(function(r){ return r.json(); })
       .then(function(d){
         if(d && d.ok && d.records){ notes = d.records; saveLocal(); renderLetters(); }
@@ -90,8 +90,9 @@
   function cloudAdd(text, done){
     fetch("/api/notes", {
       method: "POST",
+      credentials: "same-origin",
       headers: {"content-type": "application/json"},
-      body: JSON.stringify({ k: SITE_K, text: text })
+      body: JSON.stringify({ text: text })
     }).then(function(r){ return r.json(); }).then(function(d){ done(d && d.ok ? null : (d && d.error) || "云端写入失败", d); })
       .catch(function(){ done("网络错误，内容只存到了本机", null); });
   }
@@ -123,8 +124,9 @@
       if(n.id && n.id.indexOf("note:") === 0){
         fetch("/api/notes", {
           method: "DELETE",
+          credentials: "same-origin",
           headers: {"content-type": "application/json"},
-          body: JSON.stringify({ k: SITE_K, id: n.id })
+          body: JSON.stringify({ id: n.id })
         }).then(function(r){ return r.json(); }).then(function(d){
           if(d && d.ok){ notes.splice(i, 1); saveLocal(); renderLetters(); }
           else { b.disabled = false; alert((d && d.error) || "删除失败"); }

@@ -19,7 +19,7 @@
     <div class="err" id="gateErr"></div>
   </div>
 </div>
-<script src="assets/js-gate.js?v=20260923a"></script>
+<script src="assets/js-gate.js?v=20261223a"></script>
 <div id="bg-layer"></div>
 <header class="cover">
   <div class="cover-art">
@@ -85,8 +85,8 @@
     <div class="cover-head">
       <div class="cover-kicker">🎧 克隆人声 · 离线听书</div>
       <h1>倾听你的声音</h1>
-      <p class="cover-sub">用你最熟悉的声音，离线朗读 28 篇古典诗文</p>
-      <div class="cover-tags"><span>28 篇诗文</span><span>点哪播哪</span><span>断点续播</span><span>倍速 · 定时</span><span>同步字幕</span><span>循环重复</span></div>
+      <p class="cover-sub">用你最熟悉的声音，离线朗读 41 篇古典诗文</p>
+      <div class="cover-tags"><span>41 篇诗文</span><span>点哪播哪</span><span>断点续播</span><span>倍速 · 定时</span><span>同步字幕</span><span>循环重复</span></div>
     </div>
   </div>
 </header>
@@ -134,7 +134,7 @@
     <div class="m-info">
       <div style="font-size:11px;color:var(--nc);letter-spacing:2px;margin-bottom:5px">听书电台</div>
       <h2>用你最熟悉的声音，读一切</h2>
-      <p>28 篇经典诗文 · 你的克隆人声逐句朗读</p>
+      <p>41 篇经典诗文 · 你的克隆人声逐句朗读</p>
       <button class="m-play" id="m-play-all">▶ 随机听一篇</button>
     </div>
   </div>
@@ -161,7 +161,7 @@
   </div>
   <div id="poly-panel" class="card" style="display:none">
     <div class="row"><div class="title">📝 多音字校准</div><button id="poly-close" class="badge">收起</button></div>
-    <p class="meta">规则仅替换语音“读音”，字幕仍显示原字。勾选启用并保存后，对新生成的内容立即生效（已生成的 28 篇不受影响）。</p>
+    <p class="meta">规则仅替换语音“读音”，字幕仍显示原字。勾选启用并保存后，对新生成的内容立即生效（已生成的篇目不受影响）。</p>
     <div id="poly-rules"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
       <input id="poly-from" class="inp" placeholder="原字/词，如 银行"/>
@@ -186,7 +186,6 @@
   <div id="album-progress-text" style="display:none"></div>
   <div id="album-photos"></div>
 
-  </div>
   <button id="album-fab" class="album-fab" type="button" title="上传照片/视频" aria-label="上传照片或视频">📷</button>
 </section>
 
@@ -324,6 +323,7 @@
       </div>
     </div>
     <div class="pager" id="pager">0 / 0</div>
+  </div><!-- /#album-viewer  （此前少了这个闭合标签，导致播放页/续播条/迷你条全被套进这个 display:none 容器） -->
 
 <div id="player-page">
   <div class="pp-top">
@@ -374,10 +374,10 @@
   <div class="np-bar-prog" id="np-prog"></div>
 </div>
 <script src="assets/js-carousel.js?v=20261030b" defer></script>
-<script src="assets/js-reader.js?v=20261030f" defer></script>
+<script src="assets/js-reader.js?v=20261223a" defer></script>
 <script src="assets/js-album.js?v=20261030a" defer></script>
 
 <script src="assets/js-extra4.js?v=20260923a" defer></script>
-<script src="assets/js-heart.js?v=20261030b" defer></script>
+<script src="assets/js-heart.js?v=20261223a" defer></script>
 </body>
 </html>

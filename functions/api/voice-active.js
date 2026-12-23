@@ -1,7 +1,7 @@
 // Cloudflare Pages Function: 当前激活音色（用于克隆朗读默认使用的音色）。
 // GET  /api/voice-active        -> { ok, active: id|null }
 // POST /api/voice-active {id}   -> 设置激活音色（需登录）
-import { readSession, json } from "../_lib/session.js";
+import { requireUnlocked, json } from "../_lib/auth.js";
 
 export async function onRequestGet({ env }) {
   const kv = env.TINGBOOK_KV;
@@ -12,8 +12,8 @@ export async function onRequestGet({ env }) {
 export async function onRequestPost({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未配置 KV 存储（TINGBOOK_KV）" }, 500);
-  const s = await readSession(env, request);
-  if (!s) return json({ ok: false, error: "未登录" }, 401);
+  const s = await requireUnlocked(request, env);
+  if (s) return s;
   let body;
   try {
     body = await request.json();

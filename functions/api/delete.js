@@ -7,9 +7,14 @@
 //   GH_TOKEN      有 repo 写权限的 GitHub Personal Access Token（fine-grained，仅授权 xzqq5257/tingbook 的 Contents 读写）
 //   REPO_OWNER    xzqq5257
 //   REPO_NAME     tingbook
-//   ADMIN_KEY     自定义暗号，前端需带相同值到 header `x-admin-key`（基本门禁，非强鉴权）
+//   SITE_PASSWORD + SESSION_SECRET  访问口令与 Cookie 签名密钥（鉴权见 _lib/auth.js）
+//
+// 鉴权说明：旧版用前端硬编码的 x-admin-key（ltyv-del-2026）做门禁，等于把暗号公开在
+// index.html 引用的 JS 里；现在改为校验 /api/gate 下发的 HttpOnly 签名 Cookie。
 //
 // 若 GH_TOKEN 缺失或无效，函数会返回 500 并给出明确提示，便于排查。
+
+import { requireUnlocked } from "../_lib/auth.js";
 
 const API = "https://api.github.com";
 
@@ -106,7 +111,6 @@ export async function onRequestPost(context) {
 
   const owner = (env.REPO_OWNER && env.REPO_OWNER.trim()) || "xzqq5257";
   const repo = (env.REPO_NAME && env.REPO_NAME.trim()) || "tingbook";
-  const adminKey = (env.ADMIN_KEY && env.ADMIN_KEY.trim()) || "ltyv-del-2026";
   const token = (env.GH_TOKEN && env.GH_TOKEN.trim()) || "";
 
   // 仅依赖环境变量：缺失直接报错
@@ -124,14 +128,9 @@ export async function onRequestPost(context) {
     );
   }
 
-  // 基本门禁
-  const provided = request.headers.get("x-admin-key") || "";
-  if (provided !== adminKey) {
-    return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
-      status: 401,
-      headers: { "content-type": "application/json" },
-    });
-  }
+  // 门禁：必须是已解锁的会话（HttpOnly 签名 Cookie）
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   let body;
   try {

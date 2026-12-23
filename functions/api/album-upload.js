@@ -1,35 +1,18 @@
-// Cloudflare Pages Function: 接收用户上传的照片 / 视频，转交到 GitHub 仓库 xzqq5257/tingbook 的 photos/ 目录。
-// 全站共享（不需鉴权）：前端密码门已经在站外拦截了未授权访客。
+// Cloudflare Pages Function: 接收照片 / 视频，写入 GitHub 仓库 xzqq5257/tingbook 的 photos/ 目录。
 //
-// 流程：
-//  1. multipart 读取 'file'
-//  2. 校验大小（照片 ≤ 15MB、视频 ≤ 50MB）
-//  3. 校验 mime (image/* 或 video/*)
-//  4. 命名：photos/YYYY-MM-DD-<sha4 短码>.<ext>（按 SHA1 前 4 字节转 hex，足够防冲突）
-//  5. b64 编码后用 Contents API PUT 到 main
+// 鉴权：需要 /api/gate 下发的签名 Cookie（见 _lib/auth.js）。旧版没有任何鉴权，
+//       等于对外开放了一个「用你的 GH_TOKEN 往你仓库提交任意文件」的接口。
+// 类型：只认文件头嗅探结果（_lib/media.js），不再信任客户端给的 MIME 与扩展名。
 //
-// 限制：
-//   - Cloudflare Pages Functions body 上限 ~50MB（免费层），所以视频限制 50MB
-//   - 文件落到 GitHub 后，仓库大小应该不会爆炸（一般"几百张照片+少量短视频"远不到 GB 级）
-//
-// 环境变量：
-//   GH_TOKEN      fine-grained PAT（需 Contents 写权限）
-//   可选：REPO_OWNER / REPO_NAME 覆盖默认值
+// 环境变量：GH_TOKEN（Contents 写权限）、REPO_OWNER / REPO_NAME（可选）、
+//           SITE_PASSWORD + SESSION_SECRET（鉴权）
+
+import { requireUnlocked, overLimit, json } from "../_lib/auth.js";
+import { MAX_PHOTO, MAX_VIDEO, sniff, safeBase, sha1Hex, b64, photoName } from "../_lib/media.js";
 
 const API = "https://api.github.com";
 const OWNER = "xzqq5257";
 const REPO = "tingbook";
-const PREFIX = "photos/";
-
-const MAX_PHOTO = 15 * 1024 * 1024; // 15 MB
-const MAX_VIDEO = 50 * 1024 * 1024; // 50 MB
-
-function json(obj, status = 200) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-}
 
 function bad(error, status = 400) {
   return json({ ok: false, error }, status);
@@ -45,40 +28,15 @@ function auth(token) {
   };
 }
 
-function b64(buf) {
-  const bytes = new Uint8Array(buf);
-  let bin = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
-function sha1Hex(bytes) {
-  // Web Crypto SHA-1，浏览器 / Cloudflare Workers 都支持
-  return crypto.subtle.digest("SHA-1", bytes).then((d) => {
-    const a = new Uint8Array(d);
-    let s = "";
-    for (let i = 0; i < 8; i++) s += a[i].toString(16).padStart(2, "0");
-    return s;
-  });
-}
-
-function ymd() {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function extOf(name) {
-  const m = /\.([^.]+)$/.exec(name || "");
-  return m ? m[1].toLowerCase() : "bin";
-}
-
 export async function onRequestPost(context) {
   const { request, env } = context;
+
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
+
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  if (await overLimit(env, "upload", ip, 60, 60)) return bad("上传太频繁，请稍后再试", 429);
+
   const owner = (env.REPO_OWNER && env.REPO_OWNER.trim()) || OWNER;
   const repo = (env.REPO_NAME && env.REPO_NAME.trim()) || REPO;
   const token = (env.GH_TOKEN && env.GH_TOKEN.trim()) || "";
@@ -93,31 +51,24 @@ export async function onRequestPost(context) {
   const file = form.get("file");
   if (!file || typeof file === "string") return bad("no file", 400);
 
-  const type = file.type || "";
-  const isImg = type.startsWith("image/");
-  const isVid = type.startsWith("video/");
-  if (!isImg && !isVid) return bad("仅支持图片 / 视频", 400);
-
-  const limit = isImg ? MAX_PHOTO : MAX_VIDEO;
+  const limit = MAX_VIDEO;
   if (file.size > limit) {
-    return bad(
-      `${isImg ? "照片" : "视频"}超过 ${limit / 1024 / 1024}MB 限制（实际 ${(file.size / 1024 / 1024).toFixed(2)}MB）`,
-      400
-    );
+    return bad(`文件超过 ${limit / 1024 / 1024}MB 限制（实际 ${(file.size / 1024 / 1024).toFixed(2)}MB）`, 400);
   }
 
   const buf = await file.arrayBuffer();
-  const hash4 = await sha1Hex(buf);
-  const ext = extOf(file.name) || (isImg ? "jpg" : "mp4");
-  const base = (file.name || "photo")
-    .replace(/\.[^.]+$/, "")
-    .replace(/[^\w\-一-龥_.]/g, "_")
-    .slice(0, 32) || "photo";
-  const filename = `${PREFIX}${ymd()}-${base}-${hash4}.${ext}`;
+  const kind = sniff(new Uint8Array(buf.slice(0, 32)));
+  if (!kind) return bad("只支持常见图片（jpg/png/webp/gif/heic）与视频（mp4/mov/webm）", 415);
+  if (kind.kind === "image" && file.size > MAX_PHOTO) {
+    return bad(`照片超过 ${MAX_PHOTO / 1024 / 1024}MB 限制`, 400);
+  }
+
+  const hash = await sha1Hex(buf, 8);
+  const filename = photoName(file.name, hash, kind.ext);
   const content = b64(buf);
 
   const body = {
-    message: `album: add ${file.name || "media"}`,
+    message: `album: add ${safeBase(file.name)}.${kind.ext}`,
     content,
     branch: "main",
   };
@@ -134,7 +85,7 @@ export async function onRequestPost(context) {
     });
     if (r.ok) {
       const j = await r.json();
-      const name = filename.slice(PREFIX.length);
+      const name = filename.slice("photos/".length);
       return json({
         ok: true,
         file: {
@@ -142,7 +93,7 @@ export async function onRequestPost(context) {
           path: filename,
           size: file.size,
           sha: j.content && j.content.sha,
-          type: isImg ? "image" : "video",
+          type: kind.kind,
           rawUrl: `https://raw.githubusercontent.com/${owner}/${repo}/main/${filename}`,
           htmlUrl: j.content ? j.content.html_url : "",
         },
@@ -151,7 +102,6 @@ export async function onRequestPost(context) {
     const t = await r.text();
     lastErr = t.slice(0, 240);
     if (r.status === 422 && !body.sha) {
-      // 文件已存在（重传同名内容）：补 sha 覆盖式更新
       try {
         const check = await fetch(`${API}/repos/${owner}/${repo}/contents/${filename}`, {
           headers: auth(token),
@@ -164,7 +114,6 @@ export async function onRequestPost(context) {
       } catch {}
     }
     if (r.status === 409) {
-      // 冲突：等一会儿重试一次（罕见）
       await new Promise((rr) => setTimeout(rr, 400));
       continue;
     }

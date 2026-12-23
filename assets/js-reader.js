@@ -448,10 +448,11 @@ const HIDDEN_KEY = 'ltyv_hidden_files_v1';
 function loadHidden(){ try{ return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY)||'[]')); }catch(e){ return new Set(); } }
 function saveHidden(s){ try{ localStorage.setItem(HIDDEN_KEY, JSON.stringify([...s])); }catch(e){} }
 let hiddenFiles = loadHidden();
-const ADMIN_KEY = "ltyv-del-2026"; // 需与 Cloudflare Pages 环境变量 ADMIN_KEY 设为相同值，后端删除才会生效（否则仅本地隐藏）
+// 鉴权：改用 /api/gate 下发的 HttpOnly 签名 Cookie（浏览器自动携带）。
+// 不再需要也不应该在前端保存暗号。
 async function deleteBackend(file){
   try{
-    const r = await fetch('/api/delete', {method:'POST', headers:{'content-type':'application/json','x-admin-key':ADMIN_KEY}, body: JSON.stringify({file})});
+    const r = await fetch('/api/delete', {method:'POST', credentials:'same-origin', headers:{'content-type':'application/json'}, body: JSON.stringify({file})});
     if(!r.ok) return false;
     const j = await r.json().catch(()=>({}));
     return !!j.ok;
@@ -521,12 +522,12 @@ voiceFile.onchange=async ()=>{
   st.textContent='🎙 正在上传参考音…';
   try{
     const fd=new FormData(); fd.append('file', f);
-    const r=await fetch('/api/voice-source',{method:'POST',headers:{'x-admin-key':'ltyv-del-2026'},body:fd});
+    const r=await fetch('/api/voice-source',{method:'POST',credentials:'same-origin',body:fd});
     const j=await r.json().catch(()=>({}));
     if(r.ok && j.status==='ok'){
       const dur = j.duration ? ('（参考音 '+fmtTime(j.duration)+'）') : '（参考音已更新）';
       st.textContent='✅ 换声成功'+dur+' — 原声试听将更新；重生成全部请本地运行 tts/generate_all.py';
-    } else if(r.status===401){ st.textContent='❌ 鉴权失败（x-admin-key 不匹配）'; }
+    } else if(r.status===401){ st.textContent='❌ 未解锁：请刷新页面输入访问口令后再试'; }
     else st.textContent='❌ '+(j.error||'换声失败');
   }catch(e){ st.textContent='❌ 上传失败，请重试'; }
   voiceFile.value='';

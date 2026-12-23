@@ -2,6 +2,16 @@
 # 作用：让静态资源走长缓存（含 immutable），HTML 保持短缓存以便及时更新。
 # 注意：Pages 静态资源本身支持 Range 请求（206），此文件不做干预，
 # 但显式声明 Accept-Ranges 有助于播放器边下边播与拖动进度。
+#
+# ⚠️ 维护提醒：/assets/* 用了 immutable + 1 年缓存，而文件名里没有内容哈希，
+# 所以每次改 assets 下的 js/css，必须同步改 index.html 里的 ?v= 令牌，否则老用户
+# 会继续用旧文件长达一年。要么遵守这条，要么把下面改成 max-age=0, must-revalidate。
+
+/* 
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

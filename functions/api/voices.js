@@ -8,9 +8,9 @@
 //   voice:audio:<id>    -> 参考音音频（base64 字符串，避免二进制兼容问题）
 //   voice:active        -> 当前激活音色 id（字符串）
 //
-// 写操作需管理员登录态（Cookie tb_session）。
+// 写操作需访问口令解锁（/api/gate 下发的签名 Cookie，见 _lib/auth.js）。
 
-import { readSession, json } from "../_lib/session.js";
+import { requireUnlocked, overLimit, json } from "../_lib/auth.js";
 
 function b64(buf) {
   const bytes = new Uint8Array(buf);
@@ -22,9 +22,11 @@ function b64(buf) {
   return btoa(bin);
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未配置 KV 存储（TINGBOOK_KV）" }, 500);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
   let keys = [];
   try {
     const r = await kv.list({ prefix: "voice:" });
@@ -56,8 +58,11 @@ export async function onRequestGet({ env }) {
 export async function onRequestPost({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未配置 KV 存储（TINGBOOK_KV）" }, 500);
-  const s = await readSession(env, request);
-  if (!s) return json({ ok: false, error: "未登录" }, 401);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
+
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  if (await overLimit(env, "voices", ip, 20, 3600)) return json({ ok: false, error: "操作过于频繁" }, 429);
 
   let form;
   try {
@@ -90,8 +95,8 @@ export async function onRequestPost({ request, env }) {
 export async function onRequestDelete({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未配置 KV 存储（TINGBOOK_KV）" }, 500);
-  const s = await readSession(env, request);
-  if (!s) return json({ ok: false, error: "未登录" }, 401);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return json({ ok: false, error: "缺少 id" }, 400);
 

@@ -1,22 +1,16 @@
 // Cloudflare Pages Function: 「给她的话」云端信笺。
-// GET    /api/notes?k=<密码门密码>            -> { ok, count, records:[{id,t,text}] }（新→旧，最多 500 条）
-// POST   /api/notes { k, text }               -> { ok, id } 新增一条
-// DELETE /api/notes { k, id }                 -> { ok } 删除一条（id 为 KV key 名）
+// GET    /api/notes                 -> { ok, count, records:[{id,t,text}] }（新→旧，最多 500 条）
+// POST   /api/notes { text }        -> { ok, id } 新增一条
+// DELETE /api/notes { id }          -> { ok } 删除一条（id 为 KV key 名）
 //
+// 鉴权：改用 /api/gate 下发的签名 Cookie（_lib/auth.js），不再在代码里硬编码口令。
 // 存储：TINGBOOK_KV，key = note:<16位补零毫秒时间戳>:<随机后缀>。
-// k 参数与前端密码门一致，仅防随手扫接口，不是强安全边界。
 
-const PASSWORD = "1396788686";
+import { json, requireUnlocked, overLimit } from "../_lib/auth.js";
+
 const PREFIX = "note:";
 const MAX_NOTES = 500;
 const MAX_TEXT = 5000;
-
-function json(obj, status = 200) {
-  return new Response(JSON.stringify(obj), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-}
 
 function pad(n) {
   let s = String(n);
@@ -31,15 +25,11 @@ function randSuffix() {
   ).slice(0, 8);
 }
 
-function checkK(url, body) {
-  const k = body ? body.k : (url ? url.searchParams.get("k") : "");
-  return k === PASSWORD;
-}
-
 export async function onRequestGet({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未绑定 TINGBOOK_KV" }, 500);
-  if (!checkK(new URL(request.url), null)) return json({ ok: false, error: "无权限" }, 403);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   const keys = [];
   let cursor;
@@ -67,12 +57,18 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未绑定 TINGBOOK_KV" }, 500);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
+
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  if (await overLimit(env, "notes", ip, 30, 60)) {
+    return json({ ok: false, error: "写得有点快，歇一会儿再来" }, 429);
+  }
 
   let body = {};
   try { body = await request.json(); } catch {}
-  if (!checkK(null, body)) return json({ ok: false, error: "无权限" }, 403);
 
-  const text = String(body.text || "").trim().slice(0, MAX_TEXT);
+  const text = String((body && body.text) || "").trim().slice(0, MAX_TEXT);
   if (!text) return json({ ok: false, error: "内容不能为空" }, 400);
 
   const now = Date.now();
@@ -84,12 +80,13 @@ export async function onRequestPost({ request, env }) {
 export async function onRequestDelete({ request, env }) {
   const kv = env.TINGBOOK_KV;
   if (!kv) return json({ ok: false, error: "服务端未绑定 TINGBOOK_KV" }, 500);
+  const denied = await requireUnlocked(request, env);
+  if (denied) return denied;
 
   let body = {};
   try { body = await request.json(); } catch {}
-  if (!checkK(null, body)) return json({ ok: false, error: "无权限" }, 403);
 
-  const id = String(body.id || "");
+  const id = String((body && body.id) || "");
   if (!id.startsWith(PREFIX)) return json({ ok: false, error: "无效 id" }, 400);
   await kv.delete(id);
   return json({ ok: true });
