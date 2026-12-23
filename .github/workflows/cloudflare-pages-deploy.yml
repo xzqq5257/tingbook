@@ -20,11 +20,21 @@ jobs:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (latest main, includes freshly pushed audio)
+      - name: Checkout (latest main)
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
+
+      # 音频已迁出本仓库，部署前从 tingbook-media 拉取（云端，不走本地带宽）
+      - name: Fetch audio from media repo
+        run: |
+          set -euo pipefail
+          rm -rf audio
+          git clone --depth 1 https://github.com/xzqq5257/tingbook-media.git /tmp/tb-media
+          cp -a /tmp/tb-media/audio ./audio
+          echo "audio files: $(ls audio | wc -l)"
+          du -sh audio
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
