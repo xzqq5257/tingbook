@@ -1,5 +1,4 @@
-# 音频已迁到 xzqq5257/tingbook-media，部署时由 .github/workflows/cloudflare-pages-deploy.yml
-# 在 CI 里克隆并复制到 ./audio，不再纳入本仓库历史。
+# 音频已迁到 xzqq5257/tingbook-media（迁移进行中）
 /audio/
 
 # 本地临时文件
