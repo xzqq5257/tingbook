@@ -1,0 +1,37 @@
+name: purge-audio-history
+
+on:
+  push:
+    paths:
+      - '.github/workflows/purge-audio.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rewrite history to drop audio/
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          pipx install git-filter-repo >/dev/null 2>&1 || pip install --quiet --break-system-packages git-filter-repo
+          which git-filter-repo
+          cd /tmp
+          git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          git config user.name "purge-bot"
+          git config user.email "purge-bot@users.noreply.github.com"
+          for r in $(git for-each-ref --format='%(refname)' refs/remotes/origin | grep -v 'refs/remotes/origin/HEAD'); do
+            b="${r#refs/remotes/origin/}"
+            git branch -f "$b" "$r" || true
+          done
+          git filter-repo --path audio --invert-paths --force
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin "refs/heads/*:refs/heads/*"
+          git push --force --tags origin || true
+          echo PUSHED_OK
